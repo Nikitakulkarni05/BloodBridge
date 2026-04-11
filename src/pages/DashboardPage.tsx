@@ -1,33 +1,40 @@
 import { motion } from 'framer-motion';
-import { Droplets, Users, FileText, AlertTriangle, TrendingUp, TrendingDown, Building2 } from 'lucide-react';
+import { Droplets, Users, FileText, AlertTriangle, TrendingUp, TrendingDown, Building2, Activity } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { useAppState } from '@/contexts/AppStateContext';
 import { bloodStockTrends } from '@/data/mockData';
 import { bloodBanksData, allStates } from '@/data/bloodBanksData';
+import { getStockSummary, getCriticalShortages, getTopAvailableBanks } from '@/data/liveStockData';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 import { useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 const container = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
 const item = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.4 } } };
 
 export default function DashboardPage() {
   const { inventory, donors, requests, logs } = useAppState();
+  const navigate = useNavigate();
 
   const totalOperational = bloodBanksData.filter(b => b.status === 'Operational').length;
+  const stockSummary = useMemo(() => getStockSummary(), []);
+  const criticalShortages = useMemo(() => getCriticalShortages(), []);
+  const topBanks = useMemo(() => getTopAvailableBanks(5), []);
 
   const stateChartData = useMemo(() => {
-    const top10 = allStates
+    return allStates
       .map(s => ({ state: s, count: bloodBanksData.filter(b => b.state === s).length }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 10)
       .map(d => ({ ...d, state: d.state.length > 12 ? d.state.slice(0, 12) + '…' : d.state }));
-    return top10;
   }, []);
+
+  const totalLiveUnits = stockSummary.reduce((s, i) => s + i.totalUnits, 0);
 
   const stats = [
     { label: 'Blood Banks', value: bloodBanksData.length, icon: Building2, trend: `${totalOperational} operational`, up: true, color: 'text-info', bg: 'bg-info/10' },
-    { label: 'Total Blood Units', value: inventory.reduce((s, i) => s + i.unitsAvailable, 0), icon: Droplets, trend: `${inventory.length} groups`, up: true, color: 'text-primary', bg: 'bg-primary/10' },
+    { label: 'Live Stock Units', value: totalLiveUnits, icon: Activity, trend: `${criticalShortages.length} shortages`, up: criticalShortages.length === 0, color: 'text-primary', bg: 'bg-primary/10' },
     { label: 'Registered Donors', value: donors.length, icon: Users, trend: '+3 this week', up: true, color: 'text-success', bg: 'bg-success/10' },
     { label: 'Active Requests', value: requests.filter(r => r.status === 'Pending').length, icon: FileText, trend: `${requests.filter(r => r.urgency === 'Emergency' && r.status === 'Pending').length} urgent`, up: false, color: 'text-warning', bg: 'bg-warning/10' },
   ];
@@ -36,7 +43,7 @@ export default function DashboardPage() {
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold">Dashboard</h1>
-        <p className="text-muted-foreground text-sm">Blood Bank Management System — Real Data from data.gov.in</p>
+        <p className="text-muted-foreground text-sm">Blood Bank Management System — Live Data from eRaktKosh</p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -47,7 +54,7 @@ export default function DashboardPage() {
                 <div className="flex items-start justify-between">
                   <div>
                     <p className="text-sm text-muted-foreground">{s.label}</p>
-                    <p className="text-3xl font-bold font-display mt-1">{s.value}</p>
+                    <p className="text-3xl font-bold font-display mt-1">{s.value.toLocaleString()}</p>
                   </div>
                   <div className={`w-10 h-10 rounded-lg ${s.bg} flex items-center justify-center`}>
                     <s.icon className={`w-5 h-5 ${s.color}`} />
@@ -62,6 +69,47 @@ export default function DashboardPage() {
           </motion.div>
         ))}
       </div>
+
+      {/* Critical Shortage Alert */}
+      {criticalShortages.length > 0 && (
+        <motion.div variants={item}>
+          <Card className="border-destructive/30 bg-destructive/5 cursor-pointer hover:bg-destructive/10 transition-colors" onClick={() => navigate('/live-stock')}>
+            <CardContent className="p-4 flex items-center gap-3">
+              <AlertTriangle className="w-6 h-6 text-destructive flex-shrink-0" />
+              <div className="flex-1">
+                <p className="font-semibold text-destructive text-sm">⚠ Critical Blood Shortage Alert</p>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {criticalShortages.map(s => `${s.bloodGroup}: ${s.totalUnits} units`).join(' · ')}
+                </p>
+              </div>
+              <Badge variant="destructive" className="text-[10px]">View Live Stock →</Badge>
+            </CardContent>
+          </Card>
+        </motion.div>
+      )}
+
+      {/* Live Availability Summary */}
+      <motion.div variants={item}>
+        <Card className="card-medical">
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-base">Live Blood Availability (eRaktKosh)</CardTitle>
+            <Button variant="ghost" size="sm" className="text-xs" onClick={() => navigate('/live-stock')}>View All →</Button>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-3">
+              {stockSummary.map(s => (
+                <div key={s.bloodGroup} className="text-center p-2 rounded-lg bg-muted/50">
+                  <p className="text-xs font-bold">{s.bloodGroup}</p>
+                  <p className={`text-lg font-bold ${
+                    s.status === 'available' ? 'text-success' : s.status === 'low' ? 'text-warning' : 'text-destructive'
+                  }`}>{s.totalUnits}</p>
+                  <p className="text-[9px] text-muted-foreground">{s.banksWithStock} banks</p>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      </motion.div>
 
       <div className="grid lg:grid-cols-2 gap-6">
         <motion.div variants={item}>
@@ -112,6 +160,27 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
+        {/* Top Available Banks */}
+        <motion.div variants={item}>
+          <Card className="card-medical h-full">
+            <CardHeader><CardTitle className="text-base">Top Available Banks</CardTitle></CardHeader>
+            <CardContent className="space-y-3">
+              {topBanks.map((b, i) => (
+                <div key={i} className="flex items-center justify-between">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium truncate">{b.name}</p>
+                    <p className="text-[10px] text-muted-foreground">{b.state}</p>
+                  </div>
+                  <div className="text-right flex-shrink-0 ml-2">
+                    <p className="text-sm font-bold text-success">{b.totalUnits}</p>
+                    <p className="text-[10px] text-muted-foreground">{b.groupCount} groups</p>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+        </motion.div>
+
         <motion.div variants={item} className="lg:col-span-2">
           <Card className="card-medical">
             <CardHeader><CardTitle className="text-base">Recent Activity</CardTitle></CardHeader>
@@ -132,29 +201,10 @@ export default function DashboardPage() {
             </CardContent>
           </Card>
         </motion.div>
-
-        <motion.div variants={item}>
-          <Card className="card-medical h-full">
-            <CardHeader><CardTitle className="text-base">Blood Stock</CardTitle></CardHeader>
-            <CardContent className="space-y-3">
-              {inventory.map((b) => (
-                <div key={b.id} className="flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                      <span className="text-xs font-bold text-primary">{b.bloodGroup}</span>
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium">{b.unitsAvailable} units</p>
-                      <p className="text-xs text-muted-foreground">{b.lastUpdated}</p>
-                    </div>
-                  </div>
-                  <Badge variant={b.status === 'critical' ? 'destructive' : b.status === 'low' ? 'outline' : 'secondary'} className="text-[10px]">{b.status}</Badge>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </motion.div>
       </div>
     </motion.div>
   );
 }
+
+// Need Button import
+import { Button } from '@/components/ui/button';
