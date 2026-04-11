@@ -2,58 +2,23 @@ import { motion } from 'framer-motion';
 import { Droplets, Users, FileText, AlertTriangle, TrendingUp, TrendingDown } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { bloodInventory, bloodRequests, donors, activityLogs, bloodStockTrends } from '@/data/mockData';
+import { useAppState } from '@/contexts/AppStateContext';
+import { bloodStockTrends } from '@/data/mockData';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 
-const stats = [
-  {
-    label: 'Total Blood Units',
-    value: bloodInventory.reduce((s, i) => s + i.unitsAvailable, 0),
-    icon: Droplets,
-    trend: '+12%',
-    up: true,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
-  },
-  {
-    label: 'Registered Donors',
-    value: donors.length,
-    icon: Users,
-    trend: '+3',
-    up: true,
-    color: 'text-success',
-    bg: 'bg-success/10',
-  },
-  {
-    label: 'Active Requests',
-    value: bloodRequests.filter(r => r.status === 'Pending').length,
-    icon: FileText,
-    trend: '2 urgent',
-    up: false,
-    color: 'text-warning',
-    bg: 'bg-warning/10',
-  },
-  {
-    label: 'Emergency Alerts',
-    value: bloodInventory.filter(i => i.status === 'critical').length,
-    icon: AlertTriangle,
-    trend: 'AB- critical',
-    up: false,
-    color: 'text-emergency',
-    bg: 'bg-emergency/10',
-  },
-];
-
-const container = {
-  hidden: {},
-  show: { transition: { staggerChildren: 0.08 } },
-};
-const item = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-};
+const container = { hidden: {}, show: { transition: { staggerChildren: 0.08 } } };
+const item = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.4 } } };
 
 export default function DashboardPage() {
+  const { inventory, donors, requests, logs } = useAppState();
+
+  const stats = [
+    { label: 'Total Blood Units', value: inventory.reduce((s, i) => s + i.unitsAvailable, 0), icon: Droplets, trend: `${inventory.length} groups`, up: true, color: 'text-primary', bg: 'bg-primary/10' },
+    { label: 'Registered Donors', value: donors.length, icon: Users, trend: '+3 this week', up: true, color: 'text-success', bg: 'bg-success/10' },
+    { label: 'Active Requests', value: requests.filter(r => r.status === 'Pending').length, icon: FileText, trend: `${requests.filter(r => r.urgency === 'Emergency' && r.status === 'Pending').length} urgent`, up: false, color: 'text-warning', bg: 'bg-warning/10' },
+    { label: 'Emergency Alerts', value: inventory.filter(i => i.status === 'critical').length, icon: AlertTriangle, trend: inventory.filter(i => i.status === 'critical').map(i => i.bloodGroup).join(', ') || 'None', up: false, color: 'text-emergency', bg: 'bg-emergency/10' },
+  ];
+
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       <div>
@@ -61,7 +26,6 @@ export default function DashboardPage() {
         <p className="text-muted-foreground text-sm">Blood Bank Management System Overview</p>
       </div>
 
-      {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {stats.map((s) => (
           <motion.div key={s.label} variants={item}>
@@ -79,7 +43,6 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-1 mt-3 text-xs">
                   {s.up ? <TrendingUp className="w-3 h-3 text-success" /> : <TrendingDown className="w-3 h-3 text-emergency" />}
                   <span className={s.up ? 'text-success' : 'text-emergency'}>{s.trend}</span>
-                  <span className="text-muted-foreground ml-1">this month</span>
                 </div>
               </CardContent>
             </Card>
@@ -88,12 +51,9 @@ export default function DashboardPage() {
       </div>
 
       <div className="grid lg:grid-cols-3 gap-6">
-        {/* Chart */}
         <motion.div variants={item} className="lg:col-span-2">
           <Card className="card-medical">
-            <CardHeader>
-              <CardTitle className="text-base">Blood Stock Trends</CardTitle>
-            </CardHeader>
+            <CardHeader><CardTitle className="text-base">Blood Stock Trends</CardTitle></CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={280}>
                 <AreaChart data={bloodStockTrends}>
@@ -120,14 +80,11 @@ export default function DashboardPage() {
           </Card>
         </motion.div>
 
-        {/* Blood Inventory Quick View */}
         <motion.div variants={item}>
           <Card className="card-medical h-full">
-            <CardHeader>
-              <CardTitle className="text-base">Blood Stock</CardTitle>
-            </CardHeader>
+            <CardHeader><CardTitle className="text-base">Blood Stock</CardTitle></CardHeader>
             <CardContent className="space-y-3">
-              {bloodInventory.map((b) => (
+              {inventory.map((b) => (
                 <div key={b.id} className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
@@ -138,12 +95,7 @@ export default function DashboardPage() {
                       <p className="text-xs text-muted-foreground">{b.lastUpdated}</p>
                     </div>
                   </div>
-                  <Badge
-                    variant={b.status === 'critical' ? 'destructive' : b.status === 'low' ? 'outline' : 'secondary'}
-                    className="text-[10px]"
-                  >
-                    {b.status}
-                  </Badge>
+                  <Badge variant={b.status === 'critical' ? 'destructive' : b.status === 'low' ? 'outline' : 'secondary'} className="text-[10px]">{b.status}</Badge>
                 </div>
               ))}
             </CardContent>
@@ -151,15 +103,12 @@ export default function DashboardPage() {
         </motion.div>
       </div>
 
-      {/* Recent Activity */}
       <motion.div variants={item}>
         <Card className="card-medical">
-          <CardHeader>
-            <CardTitle className="text-base">Recent Activity</CardTitle>
-          </CardHeader>
+          <CardHeader><CardTitle className="text-base">Recent Activity</CardTitle></CardHeader>
           <CardContent>
             <div className="space-y-3">
-              {activityLogs.map((log) => (
+              {logs.slice(0, 8).map((log) => (
                 <div key={log.id} className="flex items-start gap-3 text-sm">
                   <div className={`w-2 h-2 mt-1.5 rounded-full flex-shrink-0 ${
                     log.type === 'success' ? 'bg-success' : log.type === 'warning' ? 'bg-warning' : log.type === 'error' ? 'bg-emergency' : 'bg-info'
