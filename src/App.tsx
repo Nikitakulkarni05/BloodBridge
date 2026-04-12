@@ -17,6 +17,8 @@ import AdminPage from "./pages/AdminPage";
 import BloodBanksPage from "./pages/BloodBanksPage";
 import BloodBankDetailPage from "./pages/BloodBankDetailPage";
 import LiveStockPage from "./pages/LiveStockPage";
+import MapPage from "./pages/MapPage";
+import PredictionsPage from "./pages/PredictionsPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -53,6 +55,8 @@ const App = () => (
               <Route path="/donors" element={<ProtectedRoute><DonorsPage /></ProtectedRoute>} />
               <Route path="/donors/:id" element={<ProtectedRoute><DonorProfilePage /></ProtectedRoute>} />
               <Route path="/requests" element={<ProtectedRoute><RequestsPage /></ProtectedRoute>} />
+              <Route path="/map" element={<ProtectedRoute><MapPage /></ProtectedRoute>} />
+              <Route path="/predictions" element={<ProtectedRoute><PredictionsPage /></ProtectedRoute>} />
               <Route path="/admin" element={<AdminRoute><AdminPage /></AdminRoute>} />
               <Route path="*" element={<NotFound />} />
             </Routes>
