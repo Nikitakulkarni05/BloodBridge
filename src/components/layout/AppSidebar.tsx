@@ -1,4 +1,4 @@
-import { LayoutDashboard, Droplets, Users, FileText, Shield, LogOut, Heart, Building2, Activity } from 'lucide-react';
+import { LayoutDashboard, Droplets, Users, FileText, Shield, LogOut, Heart, Building2, Activity, MapPin, Brain } from 'lucide-react';
 import { NavLink } from '@/components/NavLink';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
@@ -22,6 +22,8 @@ const mainNav = [
   { title: 'Inventory', url: '/inventory', icon: Droplets },
   { title: 'Donors', url: '/donors', icon: Users },
   { title: 'Requests', url: '/requests', icon: FileText },
+  { title: 'Map & Locate', url: '/map', icon: MapPin },
+  { title: 'AI Predictions', url: '/predictions', icon: Brain },
 ];
 
 const adminNav = [
