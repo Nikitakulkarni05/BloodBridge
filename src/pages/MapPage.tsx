@@ -1,16 +1,15 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { motion } from 'framer-motion';
-import { MapPin, Navigation, Search, Filter, Crosshair, Star, Clock, Route } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Navigation, Search, Crosshair, Star, Clock, Route } from 'lucide-react';
+import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { bloodBanksData, allStates } from '@/data/bloodBanksData';
+import { bloodBanksData } from '@/data/bloodBanksData';
 import { getLiveStock } from '@/data/liveStockData';
 import { useAppState } from '@/contexts/AppStateContext';
 import {
@@ -18,24 +17,16 @@ import {
   haversineDistance, estimateTravelTime,
 } from '@/data/coordinatesData';
 
-// Fix Leaflet default icon
-delete (L.Icon.Default.prototype as any)._getIconUrl;
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
-  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
-  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
-});
-
-const bankIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
-const donorIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
-const bestIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
-const userIcon = new L.Icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-gold.png', shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png', iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
-
-function FlyTo({ center }: { center: [number, number] }) {
-  const map = useMap();
-  useEffect(() => { map.flyTo(center, 11, { duration: 1.5 }); }, [center, map]);
-  return null;
+// Leaflet icon URLs
+const ICON_BASE = 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img';
+const SHADOW = 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png';
+function makeIcon(color: string) {
+  return L.icon({ iconUrl: `${ICON_BASE}/marker-icon-2x-${color}.png`, shadowUrl: SHADOW, iconSize: [25, 41], iconAnchor: [12, 41], popupAnchor: [1, -34], shadowSize: [41, 41] });
 }
+const bankIcon = makeIcon('red');
+const donorIcon = makeIcon('blue');
+const bestIcon = makeIcon('green');
+const userIcon = makeIcon('gold');
 
 interface MapSource {
   id: string;
@@ -63,14 +54,17 @@ export default function MapPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showRoute, setShowRoute] = useState<string | null>(null);
   const [cityInput, setCityInput] = useState('New Delhi');
-  const listRef = useRef<HTMLDivElement>(null);
 
-  // Build sources with distances
+  const mapRef = useRef<HTMLDivElement>(null);
+  const mapInstanceRef = useRef<L.Map | null>(null);
+  const markersRef = useRef<L.LayerGroup | null>(null);
+  const routeRef = useRef<L.Polyline | null>(null);
+  const userMarkerRef = useRef<L.Marker | null>(null);
+
+  // Build sources
   const sources: MapSource[] = useMemo(() => {
     const result: MapSource[] = [];
     const districtCounters: Record<string, number> = {};
-
-    // Blood banks
     const opBanks = bloodBanksData.filter(b => b.status === 'Operational');
     opBanks.forEach(bank => {
       const key = bank.district;
@@ -78,63 +72,81 @@ export default function MapPage() {
       const coords = getCoordinatesForDistrict(bank.district, districtCounters[key]);
       const bankStock = stock.filter(s => s.bloodBankId === bank.id && s.unitsAvailable > 0);
       const dist = haversineDistance(userLocation.lat, userLocation.lng, coords.lat, coords.lng);
-      result.push({
-        id: `bank-${bank.id}`,
-        name: bank.name,
-        type: 'bank',
-        lat: coords.lat,
-        lng: coords.lng,
-        distance: dist,
-        travelTime: estimateTravelTime(dist),
-        bloodGroups: bankStock.map(s => s.bloodGroup),
-        units: bankStock.reduce((s, i) => s + i.unitsAvailable, 0),
-        state: bank.state,
-        district: bank.district,
-      });
+      result.push({ id: `bank-${bank.id}`, name: bank.name, type: 'bank', lat: coords.lat, lng: coords.lng, distance: dist, travelTime: estimateTravelTime(dist), bloodGroups: bankStock.map(s => s.bloodGroup), units: bankStock.reduce((s, i) => s + i.unitsAvailable, 0), state: bank.state, district: bank.district });
     });
-
-    // Donors
     donors.forEach((donor, i) => {
       const coords = getCoordinatesForDistrict(donor.location, i);
       const dist = haversineDistance(userLocation.lat, userLocation.lng, coords.lat, coords.lng);
-      result.push({
-        id: `donor-${donor.id}`,
-        name: donor.name,
-        type: 'donor',
-        lat: coords.lat,
-        lng: coords.lng,
-        distance: dist,
-        travelTime: estimateTravelTime(dist),
-        bloodGroups: [donor.bloodGroup],
-        units: 1,
-        state: donor.location,
-        district: donor.location,
-      });
+      result.push({ id: `donor-${donor.id}`, name: donor.name, type: 'donor', lat: coords.lat, lng: coords.lng, distance: dist, travelTime: estimateTravelTime(dist), bloodGroups: [donor.bloodGroup], units: 1, state: donor.location, district: donor.location });
     });
-
     return result.sort((a, b) => a.distance - b.distance);
   }, [userLocation, donors, stock]);
 
-  // Apply filters
   const filtered = useMemo(() => {
     let res = sources;
-    if (search) {
-      const q = search.toLowerCase();
-      res = res.filter(s => s.name.toLowerCase().includes(q) || s.district.toLowerCase().includes(q) || s.state.toLowerCase().includes(q));
-    }
+    if (search) { const q = search.toLowerCase(); res = res.filter(s => s.name.toLowerCase().includes(q) || s.district.toLowerCase().includes(q) || s.state.toLowerCase().includes(q)); }
     if (bgFilter !== 'all') res = res.filter(s => s.bloodGroups.includes(bgFilter));
     if (sourceType !== 'all') res = res.filter(s => s.type === sourceType);
     if (availableOnly) res = res.filter(s => s.units > 0);
     return res;
   }, [sources, search, bgFilter, sourceType, availableOnly]);
 
-  // Mark best
   const displayed = useMemo(() => {
     if (filtered.length === 0) return [];
     const copy = [...filtered];
     copy[0] = { ...copy[0], isBest: true };
-    return copy.slice(0, 100); // limit for perf
+    return copy.slice(0, 100);
   }, [filtered]);
+
+  // Init map
+  useEffect(() => {
+    if (!mapRef.current || mapInstanceRef.current) return;
+    const map = L.map(mapRef.current).setView([userLocation.lat, userLocation.lng], 10);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(map);
+    mapInstanceRef.current = map;
+    markersRef.current = L.layerGroup().addTo(map);
+    userMarkerRef.current = L.marker([userLocation.lat, userLocation.lng], { icon: userIcon }).addTo(map).bindPopup('<strong>Your Location</strong>');
+    return () => { map.remove(); mapInstanceRef.current = null; };
+  }, []);
+
+  // Update user marker + fly
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    map.flyTo([userLocation.lat, userLocation.lng], 11, { duration: 1.5 });
+    userMarkerRef.current?.setLatLng([userLocation.lat, userLocation.lng]);
+  }, [userLocation]);
+
+  // Update markers
+  useEffect(() => {
+    const group = markersRef.current;
+    if (!group) return;
+    group.clearLayers();
+    displayed.forEach(src => {
+      const icon = src.isBest ? bestIcon : src.type === 'bank' ? bankIcon : donorIcon;
+      const marker = L.marker([src.lat, src.lng], { icon }).bindPopup(
+        `<div style="font-size:13px"><strong>${src.name}</strong>${src.isBest ? ' <span style="color:green">⭐ Recommended</span>' : ''}<br/>${src.district}, ${src.state}<br/>Distance: <strong>${src.distance.toFixed(1)} km</strong> • ${src.travelTime}<br/>Groups: ${src.bloodGroups.join(', ')}${src.type === 'bank' ? `<br/>Units: ${src.units}` : ''}</div>`
+      );
+      marker.on('click', () => setSelectedId(src.id));
+      group.addLayer(marker);
+    });
+  }, [displayed]);
+
+  // Route line
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (routeRef.current) { map.removeLayer(routeRef.current); routeRef.current = null; }
+    if (showRoute) {
+      const src = displayed.find(s => s.id === showRoute);
+      if (src) {
+        routeRef.current = L.polyline([[userLocation.lat, userLocation.lng], [src.lat, src.lng]], { color: 'hsl(0, 72%, 51%)', weight: 3, dashArray: '10, 6' }).addTo(map);
+        map.fitBounds(routeRef.current.getBounds(), { padding: [50, 50] });
+      }
+    }
+  }, [showRoute, displayed, userLocation]);
 
   const handleUseLocation = () => {
     if (navigator.geolocation) {
@@ -147,30 +159,28 @@ export default function MapPage() {
 
   const handleCitySearch = () => {
     const coords = cityCoordinates[cityInput];
-    if (coords) setUserLocation(coords);
-    else {
-      const match = Object.keys(cityCoordinates).find(c => c.toLowerCase().includes(cityInput.toLowerCase()));
-      if (match) setUserLocation(cityCoordinates[match]);
+    if (coords) { setUserLocation(coords); return; }
+    const match = Object.keys(cityCoordinates).find(c => c.toLowerCase().includes(cityInput.toLowerCase()));
+    if (match) setUserLocation(cityCoordinates[match]);
+  };
+
+  const handleSelectSource = (id: string) => {
+    setSelectedId(id);
+    setShowRoute(null);
+    const src = displayed.find(s => s.id === id);
+    if (src && mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([src.lat, src.lng], 13, { duration: 1 });
     }
   };
 
-  const routePoints: [number, number][] | null = showRoute
-    ? (() => {
-        const src = displayed.find(s => s.id === showRoute);
-        return src ? [[userLocation.lat, userLocation.lng], [src.lat, src.lng]] : null;
-      })()
-    : null;
-
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-foreground">Location Intelligence</h1>
-          <p className="text-muted-foreground text-sm">Find nearest blood banks & donors on the map</p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold text-foreground">Location Intelligence</h1>
+        <p className="text-muted-foreground text-sm">Find nearest blood banks & donors on the map</p>
       </div>
 
-      {/* Location bar */}
+      {/* Filters */}
       <Card>
         <CardContent className="p-4">
           <div className="flex flex-wrap gap-3 items-end">
@@ -214,13 +224,13 @@ export default function MapPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4" style={{ height: '600px' }}>
         {/* Sidebar list */}
-        <div ref={listRef} className="lg:col-span-1 overflow-y-auto space-y-2 pr-1">
+        <div className="lg:col-span-1 overflow-y-auto space-y-2 pr-1">
           <p className="text-xs text-muted-foreground font-medium">{displayed.length} results found</p>
           {displayed.slice(0, 30).map(src => (
             <Card
               key={src.id}
               className={`cursor-pointer transition-all hover:shadow-md ${selectedId === src.id ? 'ring-2 ring-primary' : ''} ${src.isBest ? 'border-green-500 border-2' : ''}`}
-              onClick={() => { setSelectedId(src.id); setShowRoute(null); }}
+              onClick={() => handleSelectSource(src.id)}
             >
               <CardContent className="p-3">
                 <div className="flex items-start justify-between gap-2">
@@ -254,44 +264,9 @@ export default function MapPage() {
           ))}
         </div>
 
-        {/* Map */}
+        {/* Map container */}
         <div className="lg:col-span-2 rounded-xl overflow-hidden border">
-          <MapContainer center={[userLocation.lat, userLocation.lng]} zoom={10} className="h-full w-full" style={{ minHeight: '500px' }}>
-            <TileLayer
-              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-            />
-            <FlyTo center={[userLocation.lat, userLocation.lng]} />
-
-            {/* User marker */}
-            <Marker position={[userLocation.lat, userLocation.lng]} icon={userIcon}>
-              <Popup><strong>Your Location</strong></Popup>
-            </Marker>
-
-            {/* Source markers */}
-            {displayed.map(src => (
-              <Marker
-                key={src.id}
-                position={[src.lat, src.lng]}
-                icon={src.isBest ? bestIcon : src.type === 'bank' ? bankIcon : donorIcon}
-                eventHandlers={{ click: () => setSelectedId(src.id) }}
-              >
-                <Popup>
-                  <div className="text-sm">
-                    <strong>{src.name}</strong>
-                    {src.isBest && <span className="ml-1 text-green-600">⭐ Recommended</span>}
-                    <br />{src.district}, {src.state}
-                    <br />Distance: <strong>{src.distance.toFixed(1)} km</strong> • {src.travelTime}
-                    <br />Groups: {src.bloodGroups.join(', ')}
-                    {src.type === 'bank' && <><br />Units: {src.units}</>}
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
-
-            {/* Route line */}
-            {routePoints && <Polyline positions={routePoints} pathOptions={{ color: 'hsl(0, 72%, 51%)', weight: 3, dashArray: '10, 6' }} />}
-          </MapContainer>
+          <div ref={mapRef} className="h-full w-full" style={{ minHeight: '500px' }} />
         </div>
       </div>
     </motion.div>
